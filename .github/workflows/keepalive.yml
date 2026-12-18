@@ -1,11 +1,13 @@
 name: Keep Supabase awake
 
 # Supabase pauses free-tier projects after about a week without activity.
-# This makes one tiny database query every three days so a break between
-# sessions doesn't take the campaign offline. Each run takes seconds.
+# Reads alone weren't enough: the project paused three days after a
+# successful read. So this runs daily and makes real writes through
+# public.keepalive() (supabase/migrations/20261218000000_keepalive.sql), plus
+# calls to the auth service and the data API. Each run takes seconds.
 on:
   schedule:
-    - cron: '17 6 */3 * *'
+    - cron: '17 6 * * *'
   workflow_dispatch:
 
 permissions: {}
@@ -14,16 +16,35 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     if: ${{ vars.PUBLIC_SUPABASE_URL != '' }}
+    env:
+      URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+      KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
     steps:
-      - name: Query the database
-        env:
-          URL: ${{ vars.PUBLIC_SUPABASE_URL }}
-          KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
+      - name: Check the project is reachable
         run: |
-          # Anonymous callers can't see any rows (RLS), but the request still
-          # runs a real query against Postgres, which is what counts.
-          status=$(curl -sS -o /dev/null -w '%{http_code}' \
-            "$URL/rest/v1/campaigns?select=id&limit=1" \
-            -H "apikey: $KEY")
-          echo "HTTP $status"
+          host=${URL#https://}; host=${host%%/*}
+          if ! getent hosts "$host" > /dev/null; then
+            echo "::error::$host doesn't resolve, which usually means the Supabase project is paused. Restore it from the Supabase dashboard, then run this workflow by hand."
+            exit 1
+          fi
+
+      - name: Write a heartbeat
+        run: |
+          body=$(curl -sS --retry 3 --retry-all-errors -w '\n%{http_code}' -X POST \
+            "$URL/rest/v1/rpc/keepalive" \
+            -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{}')
+          status=${body##*$'\n'}; body=${body%$'\n'*}
+          echo "HTTP $status $body"
+          if [ "$status" = 404 ]; then
+            echo "::error::public.keepalive() is missing. Run supabase/migrations/20261218000000_keepalive.sql in the Supabase SQL Editor."
+          fi
           test "$status" = 200
+
+      - name: Touch auth and the data API
+        run: |
+          for path in auth/v1/health 'rest/v1/campaigns?select=id&limit=1'; do
+            status=$(curl -sS --retry 3 --retry-all-errors -o /dev/null -w '%{http_code}' \
+              "$URL/$path" -H "apikey: $KEY")
+            echo "$path: HTTP $status"
+            test "$status" = 200
+          done

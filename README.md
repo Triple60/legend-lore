@@ -12,8 +12,8 @@ decisions behind it.
 ### 1. Supabase project
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. In **SQL Editor**, paste and run
-   `supabase/migrations/20261114000000_init.sql`.
+2. In **SQL Editor**, paste and run each file in `supabase/migrations/`, in
+   order (`20261114000000_init.sql`, then `20261218000000_keepalive.sql`).
 3. Click **Connect** at the top of the dashboard (or open **Project Settings →
    Data API** and **API Keys**) and note:
    - the **Project URL**, `https://<project-ref>.supabase.co`;
@@ -58,7 +58,11 @@ turn it on:
    repository variables, not environment variables: the build job doesn't run
    in an environment, so it can't see environment variables.
 3. Push to `main`. The **Deploy to GitHub Pages** workflow builds and
-   publishes the site. **Keep Supabase awake** runs every three days.
+   publishes the site. **Keep Supabase awake** runs daily and
+   writes a heartbeat row so the free-tier project isn't paused for
+   inactivity. If it fails saying the host doesn't resolve, the project is
+   already paused: restore it in the Supabase dashboard and re-run the
+   workflow.
 
 ### Branch previews
 
