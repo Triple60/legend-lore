@@ -5,6 +5,12 @@ name: Keep Supabase awake
 # successful read. So this runs daily and makes real writes through
 # public.keepalive() (supabase/migrations/20261218000000_keepalive.sql), plus
 # calls to the auth service and the data API. Each run takes seconds.
+#
+# GitHub also turns off scheduled workflows in public repositories after 60
+# days without commits, which would stop this silently during a long break.
+# The stay-enabled job re-enables the workflow on every run, which resets
+# that timer. (GitHub doesn't document that it does; the widely used
+# gautamkrishnar/keepalive-workflow action relies on the same behaviour.)
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -48,3 +54,13 @@ jobs:
             echo "$path: HTTP $status"
             test "$status" = 200
           done
+
+  stay-enabled:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/keepalive.yml/enable"
